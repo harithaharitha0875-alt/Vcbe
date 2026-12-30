@@ -1,7 +1,7 @@
 # EnviroVoice V.2
 A voice chat for Minecraft Bedrock that has voice filters depending on the environment
 
-<img src="img/title-dark.png">
+<img src="img/envirovoice-logo.svg" alt="EnviroVoice logo" width="480">
 
 # Add-on
 
@@ -16,6 +16,8 @@ Render: https://render.com/ (Create the web service and paste the server link)
 # APK for Android
 
 Apk: https://github.com/Halo333X/EnviroVoice/releases/tag/envirovoice-app
+
+Push a version tag such as `v1.0.1` to build an Android APK and publish it as a GitHub Release.
 
 ## Android multi-server app
 
