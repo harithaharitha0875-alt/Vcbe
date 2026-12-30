@@ -85,7 +85,7 @@ class MainActivity : android.app.Activity() {
             webViewClient = WebViewClient()
             loadDataWithBaseURL(
                 "file:///android_asset/",
-                "<html><meta name='viewport' content='width=device-width,initial-scale=1'><body style='margin:0;background:transparent'><img src='img/envirovoice-logo.svg' style='width:100%;height:auto'></body></html>",
+                "<html><head><meta name='viewport' content='width=device-width,initial-scale=1'><style>html,body{width:100%;height:100%;margin:0}body{display:flex;align-items:center;justify-content:center;background:transparent;overflow:hidden}img{width:100%;height:100%;object-fit:contain}</style></head><body><img src='img/envirovoice-logo.svg' alt='EnviroVoice'></body></html>",
                 "text/html",
                 "UTF-8",
                 null
