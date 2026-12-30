@@ -12,6 +12,7 @@ import android.os.Build
 import android.os.IBinder
 import android.webkit.PermissionRequest
 import android.webkit.WebChromeClient
+import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -90,6 +91,10 @@ class VoiceService : Service() {
             return
         }
         connected = true
+        getSharedPreferences(PREFERENCES, MODE_PRIVATE).edit()
+            .putString(KEY_PLAYERS, "[]")
+            .putBoolean(KEY_GAME_CONNECTED, false)
+            .apply()
         persistState()
         startMicrophoneForeground()
         updateConnected()
@@ -103,7 +108,20 @@ class VoiceService : Service() {
             settings.mediaPlaybackRequiresUserGesture = false
             settings.allowFileAccess = false
             settings.allowContentAccess = false
+            addJavascriptInterface(VoiceStatusBridge(), "EnviroVoiceAndroid")
             webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                    if (request.url.scheme == "https" && request.url.host == "appassets.androidplatform.net") return false
+                    if (request.url.scheme == "minecraft") {
+                        try {
+                            startActivity(Intent(Intent.ACTION_VIEW, request.url).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        } catch (error: android.content.ActivityNotFoundException) {
+                            android.util.Log.w(TAG, "No Minecraft app can open the server link", error)
+                        }
+                    }
+                    return true
+                }
+
                 override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest) =
                     loader.shouldInterceptRequest(request.url)
 
@@ -192,6 +210,10 @@ class VoiceService : Service() {
         connected = false
         activeSlot = 0
         muted = false
+        getSharedPreferences(PREFERENCES, MODE_PRIVATE).edit()
+            .putString(KEY_PLAYERS, "[]")
+            .putBoolean(KEY_GAME_CONNECTED, false)
+            .apply()
         persistState()
         stopForeground(STOP_FOREGROUND_REMOVE)
         postStandby()
@@ -249,11 +271,50 @@ class VoiceService : Service() {
         super.onDestroy()
     }
 
+    private inner class VoiceStatusBridge {
+        @JavascriptInterface
+        fun updateGameStatus(isInGame: Boolean) {
+            getSharedPreferences(PREFERENCES, MODE_PRIVATE).edit()
+                .putBoolean(KEY_GAME_CONNECTED, isInGame)
+                .apply()
+        }
+
+        @JavascriptInterface
+        fun updatePlayers(playersJson: String) {
+            if (playersJson.length > MAX_PLAYERS_JSON_LENGTH) return
+            try {
+                val players = org.json.JSONArray(playersJson)
+                val normalized = org.json.JSONArray()
+                for (index in 0 until players.length()) {
+                    val player = players.optJSONObject(index) ?: continue
+                    val name = player.optString("name").take(32)
+                    if (name.isBlank()) continue
+                    normalized.put(org.json.JSONObject()
+                        .put("name", name)
+                        .put("self", player.optBoolean("self"))
+                        .put("volume", player.optDouble("volume", 0.0).coerceIn(0.0, 1.0))
+                        .put("distance", player.optInt("distance", 0).coerceAtLeast(0)))
+                    if (normalized.length() == MAX_PLAYERS) break
+                }
+                getSharedPreferences(PREFERENCES, MODE_PRIVATE).edit()
+                    .putString(KEY_PLAYERS, normalized.toString())
+                    .apply()
+            } catch (error: org.json.JSONException) {
+                android.util.Log.w(TAG, "Ignoring malformed participant update", error)
+            }
+        }
+    }
+
     companion object {
         const val PREFERENCES = "envirovoice_slots"
         const val KEY_CONNECTED = "voice_connected"
         const val KEY_ACTIVE_SLOT = "voice_active_slot"
         const val KEY_MUTED = "voice_muted"
+        const val KEY_PLAYERS = "voice_players"
+        const val KEY_GAME_CONNECTED = "game_connected"
+        private const val MAX_PLAYERS = 100
+        private const val MAX_PLAYERS_JSON_LENGTH = 16_384
+        private const val TAG = "EnviroVoice"
         private const val CHANNEL_ID = "envirovoice_controls"
         private const val NOTIFICATION_ID = 8701
         private const val EXTRA_SLOT = "slot"
@@ -271,6 +332,15 @@ class VoiceService : Service() {
         fun restoreNotification(context: Context) {
             context.startService(
                 Intent(context, VoiceService::class.java).setAction(ACTION_RESTORE_NOTIFICATION)
+            )
+        }
+
+        fun joinSlot(context: Context, slot: Int) {
+            androidx.core.content.ContextCompat.startForegroundService(
+                context,
+                Intent(context, VoiceService::class.java)
+                    .setAction(ACTION_JOIN)
+                    .putExtra(EXTRA_SLOT, slot)
             )
         }
 
