@@ -17,6 +17,10 @@ Render: https://render.com/ (Create the web service and paste the server link)
 
 Apk: https://github.com/Halo333X/EnviroVoice/releases/tag/envirovoice-app
 
+## Android multi-server app
+
+This repository also builds a debug APK automatically with GitHub Actions. Open the **Actions** tab, select **Build Android APK**, open the newest successful run, and download the **EnviroVoice-MultiSlot-APK** artifact. In the app, allow microphone and notification access, fill in any of the three server slots, then tap **Save & Enable Notification**. Use the notification buttons to join, mute, unmute, or disconnect.
+
 # EXE for Windows Only (**Push To Talk** available)
 
 Exe: https://github.com/Halo333X/EnviroVoice/releases/tag/envirovoice-app

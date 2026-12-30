@@ -2483,6 +2483,21 @@ window.addEventListener("DOMContentLoaded", async () => {
   app = new VoiceChatApp();
   await app.init();
 
+  window.enviroVoiceConnect = (roomUrl, playerName) => {
+    const urlInput = document.getElementById("roomUrlInput");
+    const playerInput = document.getElementById("gamertagInput");
+    const connectButton = document.getElementById("connectToRoomBtn");
+    if (!urlInput || !playerInput || !connectButton) return;
+
+    urlInput.value = roomUrl;
+    urlInput.dispatchEvent(new Event("input", { bubbles: true }));
+    playerInput.value = playerName;
+    playerInput.dispatchEvent(new Event("input", { bubbles: true }));
+    connectButton.click();
+  };
+  window.enviroVoiceSetMuted = (muted) => {
+    if (app.micManager.isMicMuted() !== muted) app.micManager.toggleMute();
+  };
   window.debugAudio = () => app.debugAudioState();
   window.testAudio = () => app.testAudioOutput();
   window.diagnoseWebRTC = () => app.diagnoseWebRTC();
