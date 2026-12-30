@@ -1541,6 +1541,9 @@ class UIManager {
 
   updateGameStatus(isInGame) {
     if (!this.elements.gameStatus) return;
+    if (window.EnviroVoiceAndroid) {
+      window.EnviroVoiceAndroid.updateGameStatus(isInGame);
+    }
 
     if (isInGame) {
       this.elements.gameStatus.innerHTML =
@@ -1610,6 +1613,18 @@ class UIManager {
 
   updateParticipantsList(participants) {
     this.elements.participantsList.innerHTML = "";
+    if (window.EnviroVoiceAndroid) {
+      const nativePlayers = participants.map((participant) => {
+        const info = participant.getDisplayInfo();
+        return {
+          name: info.gamertag,
+          self: info.isSelf,
+          volume: info.volume,
+          distance: info.distance,
+        };
+      });
+      window.EnviroVoiceAndroid.updatePlayers(JSON.stringify(nativePlayers));
+    }
 
     participants.forEach((p) => {
       const info = p.getDisplayInfo();
