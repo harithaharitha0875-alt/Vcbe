@@ -94,7 +94,7 @@ class MainActivity : android.app.Activity() {
                 editor.putString("slot${slotNumber}_player", slot.player.text.toString().trim())
             }
             editor.apply()
-            VoiceService.showStandby(this)
+            VoiceService.restoreNotification(this)
             Toast.makeText(this, "Saved. EnviroVoice is ready in your notifications.", Toast.LENGTH_LONG).show()
         })
 

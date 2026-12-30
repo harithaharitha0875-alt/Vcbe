@@ -22,27 +22,50 @@ class VoiceService : Service() {
     private var webView: WebView? = null
     private var activeSlot = 0
     private var muted = false
+    private var connected = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         createChannel()
+        restorePersistedState()
         when (intent?.action) {
             ACTION_JOIN -> {
                 activeSlot = intent.getIntExtra(EXTRA_SLOT, 0)
                 muted = false
-                startMicrophoneForeground()
                 openSlot(activeSlot)
             }
             ACTION_MUTE -> setMuted(true)
             ACTION_UNMUTE -> setMuted(false)
             ACTION_DISCONNECT -> disconnect()
-            else -> {
-                postStandby()
-                stopSelf(startId)
+            ACTION_RESTORE_NOTIFICATION, ACTION_STANDBY -> {
+                if (connected) {
+                    startMicrophoneForeground()
+                    updateConnected()
+                } else {
+                    postStandby()
+                    stopSelf(startId)
+                }
             }
+            else -> stopSelf(startId)
         }
         return START_NOT_STICKY
+    }
+
+    private fun restorePersistedState() {
+        val prefs = getSharedPreferences(PREFERENCES, MODE_PRIVATE)
+        connected = prefs.getBoolean(KEY_CONNECTED, false)
+        activeSlot = prefs.getInt(KEY_ACTIVE_SLOT, 0)
+        muted = prefs.getBoolean(KEY_MUTED, false)
+    }
+
+    private fun persistState() {
+        getSharedPreferences(PREFERENCES, MODE_PRIVATE).edit()
+            .putBoolean(KEY_CONNECTED, connected)
+            .putInt(KEY_ACTIVE_SLOT, activeSlot)
+            .putBoolean(KEY_MUTED, muted)
+            .apply()
+        syncTile(this)
     }
 
     private fun startMicrophoneForeground() {
@@ -60,14 +83,16 @@ class VoiceService : Service() {
             return
         }
         val prefs = getSharedPreferences(PREFERENCES, MODE_PRIVATE)
-        val label = prefs.getString("slot${slot}_label", "").orEmpty().ifBlank { "Slot $slot" }
         val url = prefs.getString("slot${slot}_url", "").orEmpty()
         val player = prefs.getString("slot${slot}_player", "").orEmpty()
         if (url.isBlank()) {
             disconnect()
             return
         }
-        updateConnected(label)
+        connected = true
+        persistState()
+        startMicrophoneForeground()
+        updateConnected()
         val loader = WebViewAssetLoader.Builder()
             .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
             .build()
@@ -114,22 +139,27 @@ class VoiceService : Service() {
     }
 
     private fun setMuted(value: Boolean) {
+        if (!connected) return
         muted = value
+        persistState()
         webView?.evaluateJavascript(
             "if(window.enviroVoiceSetMuted){window.enviroVoiceSetMuted($value)}",
             null
         )
-        val label = getSharedPreferences(PREFERENCES, MODE_PRIVATE)
-            .getString("slot${activeSlot}_label", "").orEmpty().ifBlank { "Slot $activeSlot" }
-        updateConnected(label)
+        updateConnected()
     }
 
-    private fun updateConnected(label: String) {
-        val title = if (muted) "Connected: $label (Muted)" else "Connected: $label (Mic On)"
+    private fun updateConnected() {
+        val prefs = getSharedPreferences(PREFERENCES, MODE_PRIVATE)
+        val label = prefs.getString("slot${activeSlot}_label", "").orEmpty().ifBlank { "Slot $activeSlot" }
+        val url = prefs.getString("slot${activeSlot}_url", "").orEmpty()
+        val status = if (muted) "Muted" else "Mic On"
+        val title = "Slot $activeSlot: $label ($status)"
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setContentTitle("EnviroVoice")
             .setContentText(title)
+            .setStyle(NotificationCompat.BigTextStyle().bigText("$title\nServer: $url"))
             .setOngoing(true)
             .setSilent(true)
             .setOnlyAlertOnce(true)
@@ -159,7 +189,10 @@ class VoiceService : Service() {
         webView?.stopLoading()
         webView?.destroy()
         webView = null
+        connected = false
         activeSlot = 0
+        muted = false
+        persistState()
         stopForeground(STOP_FOREGROUND_REMOVE)
         postStandby()
         stopSelf()
@@ -185,6 +218,7 @@ class VoiceService : Service() {
             }
         }
         getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, builder.build())
+        syncTile(this)
     }
 
     private fun servicePendingIntent(action: String, slot: Int = 0): PendingIntent {
@@ -217,6 +251,9 @@ class VoiceService : Service() {
 
     companion object {
         const val PREFERENCES = "envirovoice_slots"
+        const val KEY_CONNECTED = "voice_connected"
+        const val KEY_ACTIVE_SLOT = "voice_active_slot"
+        const val KEY_MUTED = "voice_muted"
         private const val CHANNEL_ID = "envirovoice_controls"
         private const val NOTIFICATION_ID = 8701
         private const val EXTRA_SLOT = "slot"
@@ -225,11 +262,26 @@ class VoiceService : Service() {
         private const val ACTION_UNMUTE = "com.envirovoice.app.UNMUTE"
         private const val ACTION_DISCONNECT = "com.envirovoice.app.DISCONNECT"
         private const val ACTION_STANDBY = "com.envirovoice.app.STANDBY"
+        const val ACTION_RESTORE_NOTIFICATION = "com.envirovoice.app.RESTORE_NOTIFICATION"
 
         fun showStandby(context: Context) {
-            context.startService(Intent(context, VoiceService::class.java).setAction(ACTION_STANDBY))
+            restoreNotification(context)
         }
 
-        fun joinActionForTile(context: Context) = Intent(context, VoiceService::class.java).setAction(ACTION_STANDBY)
+        fun restoreNotification(context: Context) {
+            context.startService(
+                Intent(context, VoiceService::class.java).setAction(ACTION_RESTORE_NOTIFICATION)
+            )
+        }
+
+        fun isConnected(context: Context): Boolean =
+            context.getSharedPreferences(PREFERENCES, MODE_PRIVATE).getBoolean(KEY_CONNECTED, false)
+
+        private fun syncTile(context: Context) {
+            android.service.quicksettings.TileService.requestListeningState(
+                context,
+                android.content.ComponentName(context, EnviroVoiceTileService::class.java)
+            )
+        }
     }
 }
