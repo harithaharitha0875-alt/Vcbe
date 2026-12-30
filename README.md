@@ -21,7 +21,7 @@ Push a version tag such as `v1.0.1` to build an Android APK and publish it as a 
 
 ## Android multi-server app
 
-This repository also builds a debug APK automatically with GitHub Actions. Open the **Actions** tab, select **Build Android APK**, open the newest successful run, and download the **EnviroVoice-MultiSlot-APK** artifact. In the app, allow microphone and notification access, fill in any of the three server slots, then tap **Save & Enable Notification**. Use the notification buttons to join, mute, unmute, or disconnect.
+This repository also builds a debug APK automatically with GitHub Actions. Open the **Actions** tab, select **Build Android APK**, open the newest successful run, and download the **EnviroVoice-MultiSlot-APK** artifact. In the app, allow microphone and notification access, fill in any of the three server slots, then tap **Save & Enable Notification**. Use the notification buttons to join, mute, unmute, or disconnect. The Quick Settings tile restores the notification from the current session and shows whether voice is connected.
 
 # EXE for Windows Only (**Push To Talk** available)
 
