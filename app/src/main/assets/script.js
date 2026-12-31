@@ -1621,6 +1621,10 @@ class UIManager {
           self: info.isSelf,
           volume: info.volume,
           distance: info.distance,
+          skinUrl: info.skinUrl,
+          speaking: Boolean(participant.nativeSpeaking),
+          muted: Boolean(participant.nativeMuted),
+          filter: participant.nativeFilter || "normal",
         };
       });
       window.EnviroVoiceAndroid.updatePlayers(JSON.stringify(nativePlayers));
@@ -1692,6 +1696,12 @@ class UIManager {
       const audioInputs = devices.filter(
         (device) => device.kind === "audioinput"
       );
+      if (window.EnviroVoiceAndroid) {
+        window.EnviroVoiceAndroid.updateAudioInputs(JSON.stringify(audioInputs.map((device, index) => ({
+          id: device.deviceId,
+          label: device.label || `Microphone ${index + 1}`,
+        }))));
+      }
 
       console.log(`🎤 Found ${audioInputs.length} audio input devices:`);
       audioInputs.forEach((device, index) => {
@@ -1748,6 +1758,9 @@ class UIManager {
       this.elements.micSelector.innerHTML =
         '<option value="">Error loading microphones</option>';
       this.elements.micSelector.disabled = true;
+      if (window.EnviroVoiceAndroid) {
+        window.EnviroVoiceAndroid.updateAudioInputs("[]");
+      }
     }
   }
   isPCDevice() {
@@ -2071,6 +2084,11 @@ class VoiceChatApp {
                 })
               );
             }
+            const self = this.participantsManager.get(this.currentGamertag);
+            if (self && self.nativeSpeaking !== isTalking) {
+              self.nativeSpeaking = isTalking;
+              this.updateUI();
+            }
           }
         );
 
@@ -2080,15 +2098,32 @@ class VoiceChatApp {
       this.webrtc.setGamertag(this.currentGamertag);
       this.minecraft.setGamertag(this.currentGamertag);
 
+      if (window.EnviroVoiceAndroid) {
+        window.EnviroVoiceAndroid.updateConnectionState("connecting", "");
+      }
       this.ws = new WebSocket(url.replace("http", "ws"));
+      const socket = this.ws;
       this.webrtc.setWebSocket(this.ws);
 
       this.ws.onopen = () => this.onWebSocketOpen();
       this.ws.onmessage = (msg) => this.onWebSocketMessage(msg);
       this.ws.onerror = () => this.onWebSocketError();
-      this.ws.onclose = () => this.exitCall();
+      this.ws.onclose = (event) => {
+        if (this.ws === socket) {
+          if (window.EnviroVoiceAndroid) {
+            window.EnviroVoiceAndroid.updateConnectionState(
+              "failed",
+              event.reason || "Voice server connection closed"
+            );
+          }
+          this.exitCall();
+        }
+      };
     } catch (e) {
       console.error("Connection error:", e);
+      if (window.EnviroVoiceAndroid) {
+        window.EnviroVoiceAndroid.updateConnectionState("failed", e.message || "Unable to connect");
+      }
       alert("Error connecting to server: " + e.message);
       this.ui.updateRoomInfo("❌ Connection error");
     }
@@ -2096,6 +2131,9 @@ class VoiceChatApp {
 
   async onWebSocketOpen() {
     this.ui.updateRoomInfo("✅ Connected to voice chat");
+    if (window.EnviroVoiceAndroid) {
+      window.EnviroVoiceAndroid.updateConnectionState("connected", "");
+    }
 
     this.ws.send(
       JSON.stringify({ type: "join", gamertag: this.currentGamertag })
@@ -2159,6 +2197,11 @@ class VoiceChatApp {
                     })
                   );
                 }
+                const self = this.participantsManager.get(this.currentGamertag);
+                if (self && self.nativeSpeaking !== isTalking) {
+                  self.nativeSpeaking = isTalking;
+                  this.updateUI();
+                }
               }
             );
 
@@ -2185,6 +2228,19 @@ class VoiceChatApp {
         "change",
         this.micChangeHandler
       );
+      const preferredMicrophone =
+        window.EnviroVoiceAndroid?.getSelectedMicrophone?.();
+      if (
+        preferredMicrophone &&
+        Array.from(this.ui.elements.micSelector.options).some(
+          (option) => option.value === preferredMicrophone
+        )
+      ) {
+        this.ui.elements.micSelector.value = preferredMicrophone;
+        this.ui.elements.micSelector.dispatchEvent(
+          new Event("change", { bubbles: true })
+        );
+      }
     }
     this.heartbeatInterval = setInterval(() => {
       if (this.ws && this.ws.readyState === 1) {
@@ -2358,6 +2414,9 @@ class VoiceChatApp {
 
   onWebSocketError() {
     this.ui.updateRoomInfo("❌ Connection error");
+    if (window.EnviroVoiceAndroid) {
+      window.EnviroVoiceAndroid.updateConnectionState("failed", "Voice server connection error");
+    }
     this.exitCall();
   }
 
@@ -2402,6 +2461,35 @@ class VoiceChatApp {
 
   updateUI() {
     this.ui.updateGameStatus(this.minecraft.isInGame());
+    const players = Array.isArray(this.minecraft.minecraftData)
+      ? this.minecraft.minecraftData
+      : this.minecraft.minecraftData?.players || [];
+    this.participantsManager.forEach((participant) => {
+      const info = participant.getDisplayInfo();
+      const player = players.find(
+        (entry) => entry.name?.trim().toLowerCase() === info.gamertag.trim().toLowerCase()
+      );
+      const data = player?.data || {};
+      participant.nativeMuted = info.isSelf
+        ? this.micManager.isMicMuted() || this.minecraft.isRemoteMuted()
+        : Boolean(data.isMuted);
+      participant.nativeSpeaking = info.isSelf
+        ? Boolean(this.voiceDetector?.isTalking)
+        : Boolean(data.isTalking) || (!participant.nativeMuted && info.volume > 0.05);
+      if (info.isSelf) {
+        participant.nativeFilter = this.audioEffects.getCurrentEffect();
+      } else if (data.isUnderWater) {
+        participant.nativeFilter = "underwater";
+      } else if (data.isInCave) {
+        participant.nativeFilter = "cave";
+      } else if (data.isInMountain) {
+        participant.nativeFilter = "mountain";
+      } else if (data.isBuried) {
+        participant.nativeFilter = "buried";
+      } else {
+        participant.nativeFilter = "normal";
+      }
+    });
     this.ui.updateParticipantsList(this.participantsManager.getAll());
   }
 
@@ -2511,7 +2599,16 @@ window.addEventListener("DOMContentLoaded", async () => {
     connectButton.click();
   };
   window.enviroVoiceSetMuted = (muted) => {
-    if (app.micManager.isMicMuted() !== muted) app.micManager.toggleMute();
+    if (app.micManager.isMicMuted() !== muted) {
+      app.micManager.toggleMute();
+      app.updateUI();
+    }
+  };
+  window.enviroVoiceSelectMicrophone = (deviceId) => {
+    const selector = app.ui.elements.micSelector;
+    if (!selector || !deviceId) return;
+    selector.value = deviceId;
+    selector.dispatchEvent(new Event("change", { bubbles: true }));
   };
   window.debugAudio = () => app.debugAudioState();
   window.testAudio = () => app.testAudioOutput();
