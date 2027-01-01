@@ -6,7 +6,9 @@ import android.graphics.Color
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Typeface
+import android.content.res.ColorStateList
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Build
@@ -27,8 +29,6 @@ import android.widget.Toast
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.Executors
-import android.webkit.WebView
-import android.webkit.WebViewClient
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 
@@ -38,14 +38,17 @@ class MainActivity : android.app.Activity() {
     private val slotButtons = mutableListOf<Button>()
     private lateinit var cardHost: FrameLayout
     private lateinit var connectionStatus: TextView
+    private lateinit var connectionDetail: TextView
     private lateinit var joinButton: Button
     private lateinit var muteButton: Button
     private lateinit var disconnectButton: Button
+    private lateinit var permissionCard: LinearLayout
     private lateinit var playerList: LinearLayout
     private lateinit var playerCount: TextView
     private lateinit var microphoneSelector: Spinner
     private lateinit var outputSelector: Spinner
-    private var logoView: WebView? = null
+    private val slotErrors = mutableListOf<TextView>()
+    private val slotStateLabels = mutableListOf<TextView>()
     private var renderedPlayersJson = ""
     private var renderedAudioInputsJson = ""
     private var renderedOutputChoices = ""
@@ -63,12 +66,12 @@ class MainActivity : android.app.Activity() {
     }
 
     private val backgroundColor get() = if (darkMode) Color.rgb(15, 23, 42) else Color.rgb(240, 244, 248)
-    private val cardColor get() = if (darkMode) Color.rgb(30, 30, 46) else Color.WHITE
-    private val textColor get() = if (darkMode) Color.WHITE else Color.rgb(30, 41, 59)
+    private val cardColor get() = if (darkMode) Color.rgb(24, 30, 48) else Color.WHITE
+    private val textColor get() = if (darkMode) Color.rgb(241, 245, 249) else Color.rgb(30, 41, 59)
     private val mutedColor get() = if (darkMode) Color.rgb(148, 163, 184) else Color.rgb(100, 116, 139)
-    private val accentColor get() = if (darkMode) Color.rgb(174, 138, 193) else Color.rgb(87, 105, 204)
+    private val accentColor get() = if (darkMode) Color.rgb(167, 139, 250) else Color.rgb(109, 82, 214)
+    private val dividerColor get() = if (darkMode) Color.rgb(51, 59, 78) else Color.rgb(226, 232, 240)
     private val minecraftFont by lazy { Typeface.createFromAsset(assets, "fonts/1_Minecraft-Regular.otf") }
-    private val minecraftTitleFont by lazy { Typeface.createFromAsset(assets, "fonts/MinecraftTen-VGORe.ttf") }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -87,9 +90,11 @@ class MainActivity : android.app.Activity() {
         fields.clear()
         slotCards.clear()
         slotButtons.clear()
+        slotErrors.clear()
+        slotStateLabels.clear()
         val page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(20.dp, 12.dp, 20.dp, 24.dp)
+            setPadding(16.dp, 12.dp, 16.dp, 20.dp)
             setBackgroundColor(backgroundColor)
         }
 
@@ -97,58 +102,72 @@ class MainActivity : android.app.Activity() {
             gravity = Gravity.CENTER_VERTICAL
             orientation = LinearLayout.HORIZONTAL
         }
-        val logo = WebView(this).apply {
-            setBackgroundColor(Color.TRANSPARENT)
-            isVerticalScrollBarEnabled = false
-            isHorizontalScrollBarEnabled = false
-            settings.javaScriptEnabled = false
-            webViewClient = WebViewClient()
-            loadDataWithBaseURL(
-                "file:///android_asset/",
-                "<html><head><meta name='viewport' content='width=device-width,initial-scale=1'><style>html,body{width:100%;height:100%;margin:0}body{display:flex;align-items:center;justify-content:center;background:transparent;overflow:hidden}img{width:100%;height:100%;object-fit:contain}</style></head><body><img src='img/envirovoice-logo.svg' alt='EnviroVoice'></body></html>",
-                "text/html",
-                "UTF-8",
-                null
-            )
+        topRow.addView(ImageView(this).apply {
+            setImageBitmap(assets.open("img/icon.png").use { BitmapFactory.decodeStream(it) })
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            contentDescription = "EnviroVoice logo"
+        }, LinearLayout.LayoutParams(42.dp, 42.dp).apply { marginEnd = 10.dp })
+        val identity = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
         }
-        logoView = logo
-        val logoPlate = FrameLayout(this).apply {
-            background = rounded(cardColor, 12)
-            setPadding(8.dp, 4.dp, 8.dp, 4.dp)
-            addView(logo, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        }
-        topRow.addView(logoPlate, LinearLayout.LayoutParams(0, 74.dp, 1f).apply {
-            marginEnd = 10.dp
+        identity.addView(TextView(this).apply {
+            text = "ENVIROVOICE"
+            textSize = 21f
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            setTextColor(textColor)
+            letterSpacing = 0.02f
         })
+        identity.addView(TextView(this).apply {
+            text = "GAMING VOICE CHAT"
+            textSize = 10f
+            typeface = minecraftFont
+            setTextColor(mutedColor)
+            setPadding(1.dp, 3.dp, 0, 0)
+        })
+        topRow.addView(identity, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         topRow.addView(actionButton(if (darkMode) "☀" else "☾") {
             saveSlotFields()
             preferences.edit().putBoolean(KEY_DARK_MODE, !darkMode).apply()
             recreate()
         }.apply {
-            textSize = 20f
-            minWidth = 48.dp
-            setPadding(8.dp, 4.dp, 8.dp, 4.dp)
-        }, LinearLayout.LayoutParams(48.dp, 48.dp))
-        page.addView(topRow)
-        page.addView(TextView(this).apply {
-            text = "VOICE CHAT · SERVER SETUP"
-            textSize = 12f
-            typeface = minecraftFont
-            setTextColor(mutedColor)
-            setPadding(4.dp, 0, 0, 20.dp)
-        })
+            textSize = 18f
+            contentDescription = if (darkMode) "Switch to light theme" else "Switch to dark theme"
+            background = rounded(cardColor, 14, borderColor = dividerColor, borderWidth = 1)
+            setTextColor(textColor)
+            minWidth = 0
+            minHeight = 0
+            stateListAnimator = null
+        }, LinearLayout.LayoutParams(44.dp, 44.dp))
+        page.addView(topRow, cardParams(bottom = 12))
 
-        val connectionCard = card()
-        connectionCard.addView(title("VOICE STATUS"))
-        connectionStatus = TextView(this).apply {
-            textSize = 13f
-            typeface = minecraftFont
-            setPadding(12.dp, 12.dp, 12.dp, 12.dp)
+        val connectionCard = card().apply { setPadding(14.dp, 14.dp, 14.dp, 12.dp) }
+        val statusHeader = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
         }
-        connectionCard.addView(connectionStatus)
+        statusHeader.addView(title("VOICE").apply {
+            textSize = 12f
+            setPadding(0, 0, 0, 0)
+        })
+        connectionStatus = TextView(this).apply {
+            textSize = 12f
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            gravity = Gravity.CENTER_VERTICAL or Gravity.END
+            setPadding(10.dp, 6.dp, 10.dp, 6.dp)
+        }
+        statusHeader.addView(connectionStatus, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        connectionCard.addView(statusHeader)
+        connectionDetail = body("")
+        connectionDetail.textSize = 11f
+        connectionDetail.setPadding(0, 5.dp, 0, 0)
+        connectionCard.addView(connectionDetail)
         val voiceControls = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 12.dp, 0, 12.dp)
         }
         joinButton = actionButton("JOIN") {
             val currentState = preferences.getString(VoiceService.KEY_CONNECTION_STATE, VoiceService.STATE_DISCONNECTED)
@@ -159,19 +178,29 @@ class MainActivity : android.app.Activity() {
         muteButton = actionButton("MUTE") { VoiceService.toggleMute(this@MainActivity) }
         disconnectButton = actionButton("DISCONNECT") { VoiceService.disconnectVoice(this@MainActivity) }
         listOf(joinButton, muteButton, disconnectButton).forEachIndexed { index, button ->
-            button.textSize = 10f
-            button.setPadding(2.dp, 6.dp, 2.dp, 6.dp)
-            voiceControls.addView(button, LinearLayout.LayoutParams(0, 48.dp, 1f).apply {
-                if (index < 2) marginEnd = 6.dp
+            button.textSize = 11f
+            button.setPadding(4.dp, 0, 4.dp, 0)
+            button.minHeight = 0
+            button.background = if (index == 0) primaryButtonBackground() else secondaryButtonBackground()
+            button.setTextColor(if (index == 0) Color.WHITE else textColor)
+            voiceControls.addView(button, LinearLayout.LayoutParams(0, 42.dp, if (index == 0) 1.15f else 1f).apply {
+                if (index < 2) marginEnd = 8.dp
             })
         }
         connectionCard.addView(voiceControls)
-
-        connectionCard.addView(fieldLabel("Microphone"))
+        connectionCard.addView(sectionHeading("AUDIO SETTINGS"))
+        val audioSettings = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val micColumn = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        micColumn.addView(fieldLabel("Microphone"))
         microphoneSelector = Spinner(this)
-        connectionCard.addView(microphoneSelector, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, 48.dp
-        ).apply { bottomMargin = 10.dp })
+        styleSpinner(microphoneSelector)
+        micColumn.addView(microphoneSelector, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 46.dp))
+        audioSettings.addView(micColumn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+            marginEnd = 8.dp
+        })
         microphoneSelector.onItemSelectedListener = spinnerSelection { position ->
             val inputs = readAudioInputs()
             val input = inputs.getOrNull(position) ?: return@spinnerSelection
@@ -182,12 +211,12 @@ class MainActivity : android.app.Activity() {
                 }
             }
         }
-
-        connectionCard.addView(fieldLabel("Audio output"))
+        val outputColumn = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        outputColumn.addView(fieldLabel("Audio output"))
         outputSelector = Spinner(this)
-        connectionCard.addView(outputSelector, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, 48.dp
-        ).apply { bottomMargin = 10.dp })
+        styleSpinner(outputSelector)
+        outputColumn.addView(outputSelector, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 46.dp))
+        audioSettings.addView(outputColumn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         outputSelector.onItemSelectedListener = spinnerSelection { position ->
             val outputs = availableOutputs()
             val selected = outputs.getOrNull(position) ?: return@spinnerSelection
@@ -198,100 +227,102 @@ class MainActivity : android.app.Activity() {
                 }
             }
         }
-
+        connectionCard.addView(audioSettings)
         playerCount = body("Participants (0)").apply {
-            typeface = minecraftFont
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             setTextColor(textColor)
-            setPadding(0, 10.dp, 0, 6.dp)
+            setPadding(0, 12.dp, 0, 6.dp)
         }
         connectionCard.addView(playerCount)
         playerList = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(0, 8.dp, 0, 0)
+            setPadding(0, 4.dp, 0, 0)
         }
         connectionCard.addView(playerList)
-        page.addView(connectionCard, cardParams(bottom = 14))
+        page.addView(connectionCard, cardParams(bottom = 12))
         refreshConnectionInfo()
 
-        val intro = card()
-        intro.addView(title("Your servers"))
-        intro.addView(body("Choose a slot, add its voice link and Minecraft name. Your mic stays off until you join."))
-        page.addView(intro, cardParams(bottom = 14))
-
-        val permissionCard = card()
-        permissionCard.addView(title("Permissions"))
-        permissionCard.addView(body("Allow these once to enable voice chat and its notification controls.").apply {
-            setPadding(0, 0, 0, 12.dp)
-        })
-        permissionCard.addView(actionButton("🎙  Grant Microphone Permission") {
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-                ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), REQUEST_MIC)
-            } else {
-                Toast.makeText(this, "Microphone permission is already allowed.", Toast.LENGTH_SHORT).show()
-            }
-        })
-        permissionCard.addView(actionButton("◉  Grant Notification Permission") {
-            if (Build.VERSION.SDK_INT >= 33 &&
-                ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-            ) {
-                ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQUEST_NOTIFICATIONS)
-            } else {
-                Toast.makeText(this, "Notifications are ready.", Toast.LENGTH_SHORT).show()
-            }
-        })
-        page.addView(permissionCard, cardParams(bottom = 14))
-
+        val slotSection = card()
+        slotSection.addView(title("SERVER SLOTS"))
+        val selector = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(0, 2.dp, 0, 12.dp)
+        }
         repeat(3) { index ->
             val slot = index + 1
-            val label = input("Slot label (up to 12 characters)", preferences.getString("slot${slot}_label", "").orEmpty())
+            val label = input("Name (optional)", preferences.getString("slot${slot}_label", "").orEmpty())
             label.filters = arrayOf(android.text.InputFilter.LengthFilter(12))
-            val link = input("Voice channel URL", preferences.getString("slot${slot}_url", "").orEmpty())
-            link.inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
-            val player = input("Minecraft player name", preferences.getString("slot${slot}_player", "").orEmpty())
-            val slotCard = card()
-            slotCard.addView(title("SERVER SLOT 0$slot"))
-            slotCard.addView(body(if (preferences.getString("slot${slot}_url", "").orEmpty().isBlank()) {
-                "Not configured · Add a voice channel link"
-            } else {
-                "Ready · This slot is available in your notification"
-            }).apply {
-                setPadding(0, 0, 0, 14.dp)
+            label.addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = updateSlotSelectorLabels()
+                override fun afterTextChanged(s: android.text.Editable?) = Unit
             })
+            val link = input("https://voice-server/room", preferences.getString("slot${slot}_url", "").orEmpty())
+            link.inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
+            link.imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_NEXT
+            val player = input("Minecraft name", preferences.getString("slot${slot}_player", "").orEmpty())
+            player.imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+            val slotCard = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(0, 2.dp, 0, 0)
+            }
+            val slotState = body("").apply {
+                textSize = 12f
+                setPadding(0, 0, 0, 12.dp)
+            }
+            slotCard.addView(slotState)
             slotCard.addView(fieldLabel("Slot label"))
             slotCard.addView(label)
             slotCard.addView(fieldLabel("Voice channel URL"))
             slotCard.addView(link)
+            val validation = TextView(this).apply {
+                text = "Enter a voice channel URL to join this slot."
+                textSize = 11f
+                setTextColor(Color.rgb(248, 113, 113))
+                visibility = android.view.View.GONE
+                setPadding(2.dp, 0, 0, 8.dp)
+            }
+            slotErrors.add(validation)
+            slotStateLabels.add(slotState)
+            slotCard.addView(validation)
+            link.addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                    if (s?.isNotBlank() == true) validation.visibility = android.view.View.GONE
+                    updateSlotSelectorLabels()
+                }
+                override fun afterTextChanged(s: android.text.Editable?) = Unit
+            })
             slotCard.addView(fieldLabel("Minecraft player name"))
             slotCard.addView(player)
-            slotCard.addView(actionButton("JOIN SLOT 0$slot") { joinSlot(slot) })
+            slotCard.addView(actionButton("JOIN VOICE") { joinSlot(slot) }.apply {
+                textSize = 12f
+                background = primaryButtonBackground()
+            })
             slotCards.add(slotCard)
             fields.add(SlotFields(label, link, player))
-        }
-
-        val selector = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-        }
-        repeat(3) { index ->
-            val slot = index + 1
-            val button = actionButton("SLOT 0$slot") {
+            val button = actionButton("0$slot") {
                 selectedSlot = slot
                 preferences.edit().putInt(KEY_SELECTED_SLOT, slot).apply()
                 showSelectedCard()
             }.apply {
-                textSize = 12f
-                setPadding(4.dp, 10.dp, 4.dp, 10.dp)
+                textSize = 11f
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                minHeight = 0
+                setPadding(4.dp, 0, 4.dp, 0)
             }
             slotButtons.add(button)
-            selector.addView(button, LinearLayout.LayoutParams(0, 48.dp, 1f).apply {
-                marginEnd = if (slot < 3) 8.dp else 0
+            selector.addView(button, LinearLayout.LayoutParams(0, 40.dp, 1f).apply {
+                marginEnd = if (slot < 3) 6.dp else 0
             })
         }
-        page.addView(selector, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            bottomMargin = 10.dp
-        })
+        slotSection.addView(selector)
         cardHost = FrameLayout(this)
-        page.addView(cardHost)
+        slotSection.addView(cardHost)
+        page.addView(slotSection, cardParams(bottom = 12))
         showSelectedCard()
 
         val save = actionButton("SAVE & ENABLE NOTIFICATION") {
@@ -309,23 +340,102 @@ class MainActivity : android.app.Activity() {
             VoiceService.restoreNotification(this)
             Toast.makeText(this, "Saved. EnviroVoice is ready in your notifications.", Toast.LENGTH_LONG).show()
         }
-        save.textSize = 13f
-        save.setPadding(12.dp, 16.dp, 12.dp, 16.dp)
-        page.addView(save, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            topMargin = 14.dp
-            bottomMargin = 10.dp
+        save.textSize = 11f
+        save.setPadding(12.dp, 0, 12.dp, 0)
+        save.background = secondaryButtonBackground()
+        save.setTextColor(textColor)
+        page.addView(save, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 42.dp).apply {
+            bottomMargin = 12.dp
         })
-        page.addView(body("Join, mute or disconnect anytime from the EnviroVoice notification.").apply {
+
+        permissionCard = card()
+        permissionCard.addView(title("PERMISSIONS").apply {
+            textSize = 12f
+            setPadding(0, 0, 0, 8.dp)
+        })
+        refreshPermissionCard()
+        page.addView(permissionCard, cardParams(bottom = 12))
+        page.addView(body("Voice controls are also available from your notification.").apply {
+            textSize = 11f
             gravity = Gravity.CENTER
-            setPadding(8.dp, 8.dp, 8.dp, 0)
+            setPadding(8.dp, 2.dp, 8.dp, 4.dp)
         })
 
         val scroll = ScrollView(this).apply {
             isFillViewport = true
             clipToPadding = false
+            descendantFocusability = android.view.ViewGroup.FOCUS_AFTER_DESCENDANTS
             addView(page)
         }
         setContentView(scroll)
+        updateSlotSelectorLabels()
+    }
+
+    private fun refreshPermissionCard() {
+        if (!::permissionCard.isInitialized) return
+        while (permissionCard.childCount > 1) permissionCard.removeViewAt(1)
+        addPermissionRow(
+            "Microphone",
+            ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED,
+            "Grant",
+            REQUEST_MIC
+        )
+        val notificationsGranted = Build.VERSION.SDK_INT < 33 ||
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        addPermissionRow("Notifications", notificationsGranted, "Allow", REQUEST_NOTIFICATIONS)
+    }
+
+    private fun addPermissionRow(label: String, granted: Boolean, actionLabel: String, requestCode: Int) {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 6.dp, 0, 6.dp)
+        }
+        val details = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        details.addView(TextView(this).apply {
+            text = label
+            textSize = 13f
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            setTextColor(textColor)
+        })
+        details.addView(TextView(this).apply {
+            text = if (granted) "Granted" else "Permission needed"
+            textSize = 11f
+            setTextColor(if (granted) Color.rgb(74, 222, 128) else mutedColor)
+            setPadding(0, 2.dp, 0, 0)
+        })
+        row.addView(details, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        if (!granted) {
+            row.addView(actionButton(actionLabel) {
+                val permission = if (requestCode == REQUEST_MIC) Manifest.permission.RECORD_AUDIO
+                    else Manifest.permission.POST_NOTIFICATIONS
+                ActivityCompat.requestPermissions(this, arrayOf(permission), requestCode)
+            }.apply {
+                textSize = 10f
+                minHeight = 0
+                setPadding(12.dp, 0, 12.dp, 0)
+                background = secondaryButtonBackground()
+                setTextColor(accentColor)
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, 36.dp))
+        }
+        permissionCard.addView(row)
+    }
+
+    private fun updateSlotSelectorLabels() {
+        if (slotButtons.size != 3 || fields.size != 3) return
+        val active = preferences.getInt(VoiceService.KEY_ACTIVE_SLOT, 0)
+        val connected = preferences.getBoolean(VoiceService.KEY_CONNECTED, false)
+        slotButtons.forEachIndexed { index, button ->
+            val configured = fields[index].server.text.toString().isNotBlank()
+            val label = fields[index].label.text.toString().trim().ifBlank { "Slot ${index + 1}" }
+            val isActive = connected && active == index + 1
+            button.text = "$label  ${if (isActive) "●" else if (configured) "✓" else "+"}"
+            slotStateLabels.getOrNull(index)?.text = when {
+                isActive -> "Connected"
+                configured -> "Ready to connect"
+                else -> "Not configured"
+            }
+        }
     }
 
     private fun input(hintText: String, value: String) = EditText(this).apply {
@@ -335,61 +445,80 @@ class MainActivity : android.app.Activity() {
         setHintTextColor(mutedColor)
         setSingleLine(true)
         textSize = 14f
-        setPadding(14.dp, 13.dp, 14.dp, 13.dp)
-        background = rounded(if (darkMode) Color.rgb(15, 23, 42) else Color.rgb(240, 244, 248), 10, borderColor = mutedColor, borderWidth = 1)
-        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            bottomMargin = 12.dp
+        setPadding(12.dp, 0, 12.dp, 0)
+        background = rounded(if (darkMode) Color.rgb(15, 23, 42) else Color.rgb(248, 250, 252), 10, borderColor = dividerColor, borderWidth = 1)
+        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 46.dp).apply {
+            bottomMargin = 10.dp
         }
     }
 
     private fun actionButton(title: String, action: () -> Unit) = Button(this).apply {
         text = title
-        typeface = minecraftFont
+        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         textSize = 12f
         isAllCaps = false
         setTextColor(Color.WHITE)
-        background = pixelButtonBackground()
+        background = primaryButtonBackground()
         stateListAnimator = null
-        minHeight = 48.dp
+        minHeight = 42.dp
         setOnClickListener { action() }
-        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 42.dp).apply {
             bottomMargin = 8.dp
         }
     }
 
     private fun card() = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(16.dp, 16.dp, 16.dp, 8.dp)
-        background = rounded(cardColor, 16, borderColor = if (darkMode) Color.rgb(51, 65, 85) else Color.rgb(220, 226, 234), borderWidth = 1)
+        setPadding(14.dp, 14.dp, 14.dp, 10.dp)
+        background = rounded(cardColor, 16, borderColor = dividerColor, borderWidth = 1)
     }
 
     private fun title(value: String) = TextView(this).apply {
         text = value
-        textSize = 18f
-        typeface = minecraftTitleFont
+        textSize = 13f
+        typeface = minecraftFont
         setTextColor(accentColor)
-        setPadding(0, 0, 0, 8.dp)
+        setPadding(0, 0, 0, 10.dp)
     }
 
     private fun body(value: String) = TextView(this).apply {
         text = value
         textSize = 13f
+        typeface = Typeface.create("sans-serif", Typeface.NORMAL)
         setTextColor(mutedColor)
     }
 
     private fun fieldLabel(value: String) = TextView(this).apply {
         text = value
-        textSize = 12f
+        textSize = 11f
+        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        setTextColor(mutedColor)
+        setPadding(2.dp, 0, 0, 5.dp)
+    }
+
+    private fun sectionHeading(value: String) = TextView(this).apply {
+        text = value
+        textSize = 10f
         typeface = minecraftFont
-        setTextColor(textColor)
-        setPadding(2.dp, 0, 0, 4.dp)
+        setTextColor(mutedColor)
+        setPadding(0, 0, 0, 2.dp)
     }
 
     private fun showSelectedCard() {
         cardHost.removeAllViews()
         cardHost.addView(slotCards[selectedSlot - 1])
         slotButtons.forEachIndexed { index, button ->
-            button.alpha = if (index + 1 == selectedSlot) 1f else 0.58f
+            val selected = index + 1 == selectedSlot
+            button.alpha = 1f
+            button.background = rounded(
+                if (selected) androidx.core.graphics.ColorUtils.setAlphaComponent(accentColor, 42)
+                else if (darkMode) Color.rgb(15, 23, 42) else Color.rgb(248, 250, 252),
+                10,
+                borderColor = if (selected) accentColor else dividerColor,
+                borderWidth = 1
+            )
+            button.background = rippleBackground(button.background, if (darkMode) Color.WHITE else Color.BLACK, 10)
+            button.setTextColor(if (selected) accentColor else mutedColor)
         }
     }
 
@@ -414,29 +543,45 @@ class MainActivity : android.app.Activity() {
         connectionStatus.text = when (state) {
             VoiceService.STATE_CONNECTING -> {
                 color = Color.rgb(59, 130, 246)
-                "Connecting to voice server..."
+                "CONNECTING"
             }
             VoiceService.STATE_CONNECTED -> {
                 color = Color.rgb(34, 197, 94)
-                "Connected to $label • ${players.length()} players online"
+                "CONNECTED · $label"
             }
             VoiceService.STATE_FAILED -> {
                 color = Color.rgb(239, 68, 68)
-                "Connection failed: ${error.ifBlank { "Voice server unavailable" }}"
+                "FAILED · ${error.ifBlank { "Server unavailable" }}"
             }
             else -> {
                 color = Color.rgb(245, 158, 11)
-                "Not connected"
+                "OFFLINE"
             }
         }
         connectionStatus.setTextColor(color)
-        connectionStatus.background = rounded(androidx.core.graphics.ColorUtils.setAlphaComponent(color, 32), 10, borderColor = color, borderWidth = 1)
+        connectionStatus.background = rounded(androidx.core.graphics.ColorUtils.setAlphaComponent(color, 28), 10)
+        connectionDetail.text = when (state) {
+            VoiceService.STATE_CONNECTED -> "${players.length()} players online${if (isMuted) " · Microphone muted" else ""}"
+            VoiceService.STATE_FAILED -> error.ifBlank { "Voice server unavailable" }
+            VoiceService.STATE_CONNECTING -> "Starting voice connection…"
+            else -> "Choose a server slot to connect"
+        }
+        connectionDetail.visibility = if (connectionDetail.text.isNullOrBlank()) android.view.View.GONE else android.view.View.VISIBLE
 
-        joinButton.text = if (state == VoiceService.STATE_FAILED) "RETRY" else "JOIN"
+        joinButton.text = when (state) {
+            VoiceService.STATE_FAILED -> "RETRY"
+            VoiceService.STATE_CONNECTING -> "CONNECTING"
+            else -> "JOIN"
+        }
         joinButton.isEnabled = !isActive || state == VoiceService.STATE_FAILED
         muteButton.text = if (isMuted) "UNMUTE" else "MUTE"
         muteButton.isEnabled = state == VoiceService.STATE_CONNECTED
         disconnectButton.isEnabled = isActive
+        muteButton.alpha = if (muteButton.isEnabled) 1f else 0.48f
+        disconnectButton.alpha = if (disconnectButton.isEnabled) 1f else 0.48f
+        joinButton.alpha = if (joinButton.isEnabled) 1f else 0.6f
+        playerCount.visibility = if (state == VoiceService.STATE_CONNECTED) android.view.View.VISIBLE else android.view.View.GONE
+        playerList.visibility = playerCount.visibility
         playerCount.text = "Participants (${if (state == VoiceService.STATE_CONNECTED) players.length() else 0})"
         if (playersJson != renderedPlayersJson) {
             renderedPlayersJson = playersJson
@@ -448,6 +593,7 @@ class MainActivity : android.app.Activity() {
             updateMicrophoneChoices()
         }
         updateOutputChoices()
+        updateSlotSelectorLabels()
     }
 
     private fun renderParticipants(players: org.json.JSONArray) {
@@ -490,7 +636,7 @@ class MainActivity : android.app.Activity() {
                 text = "$name${if (self) " (You)" else " · ${distance}m"}"
                 textSize = 13f
                 setTextColor(textColor)
-                typeface = minecraftFont
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             }
             val metadata = TextView(this).apply {
                 text = "$filter · ${if (muted) "Muted" else "Unmuted"}"
@@ -599,9 +745,35 @@ class MainActivity : android.app.Activity() {
         return result
     }
 
-    private fun spinnerAdapter(labels: List<String>) = android.widget.ArrayAdapter(
+    private fun spinnerAdapter(labels: List<String>) = object : android.widget.ArrayAdapter<String>(
         this, android.R.layout.simple_spinner_item, labels
-    ).also { it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
+    ) {
+        init {
+            setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        }
+
+        override fun getView(position: Int, convertView: android.view.View?, parent: ViewGroup): android.view.View =
+            (super.getView(position, convertView, parent) as TextView).apply {
+                setTextColor(textColor)
+                textSize = 13f
+                setPadding(8.dp, 0, 8.dp, 0)
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            }
+
+        override fun getDropDownView(position: Int, convertView: android.view.View?, parent: ViewGroup): android.view.View =
+            (super.getDropDownView(position, convertView, parent) as TextView).apply {
+                setTextColor(textColor)
+                textSize = 14f
+                setPadding(12.dp, 12.dp, 12.dp, 12.dp)
+                background = rounded(cardColor, 0)
+            }
+    }
+
+    private fun styleSpinner(spinner: Spinner) {
+        spinner.backgroundTintList = ColorStateList.valueOf(dividerColor)
+        spinner.popupBackground = rounded(cardColor, 12, borderColor = dividerColor, borderWidth = 1)
+    }
 
     private fun spinnerSelection(onSelected: (Int) -> Unit) =
         object : android.widget.AdapterView.OnItemSelectedListener {
@@ -626,8 +798,10 @@ class MainActivity : android.app.Activity() {
     }
 
     private fun joinSlot(slot: Int) {
-        if (slot !in 1..fields.size || fields[slot - 1].server.text.toString().isBlank()) {
-            Toast.makeText(this, "Add a voice channel URL to this slot first.", Toast.LENGTH_LONG).show()
+        if (slot !in 1..fields.size) return
+        if (fields[slot - 1].server.text.toString().isBlank()) {
+            slotErrors.getOrNull(slot - 1)?.visibility = android.view.View.VISIBLE
+            fields[slot - 1].server.requestFocus()
             return
         }
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
@@ -644,14 +818,25 @@ class MainActivity : android.app.Activity() {
         VoiceService.joinSlot(this, slot)
     }
 
-    private fun pixelButtonBackground(): android.graphics.drawable.LayerDrawable {
-        val depthColor = if (darkMode) Color.rgb(112, 82, 132) else Color.rgb(69, 86, 182)
-        val base = rounded(depthColor, 12)
-        val face = rounded(accentColor, 12)
-        return android.graphics.drawable.LayerDrawable(arrayOf(base, face)).apply {
-            setLayerInset(1, 0, 0, 0, 4.dp)
-        }
-    }
+    private fun primaryButtonBackground() = rippleBackground(rounded(accentColor, 12), Color.WHITE, 12)
+
+    private fun secondaryButtonBackground() = rippleBackground(
+        rounded(
+            if (darkMode) Color.rgb(36, 43, 62) else Color.rgb(241, 245, 249),
+            12,
+            borderColor = dividerColor,
+            borderWidth = 1
+        ),
+        if (darkMode) Color.WHITE else Color.BLACK,
+        12
+    )
+
+    private fun rippleBackground(content: android.graphics.drawable.Drawable, color: Int, radius: Int) =
+        RippleDrawable(
+            ColorStateList.valueOf(androidx.core.graphics.ColorUtils.setAlphaComponent(color, 32)),
+            content,
+            rounded(Color.WHITE, radius)
+        )
 
     private fun cardParams(bottom: Int) = LinearLayout.LayoutParams(
         ViewGroup.LayoutParams.MATCH_PARENT,
@@ -667,13 +852,12 @@ class MainActivity : android.app.Activity() {
 
     override fun onDestroy() {
         avatarExecutor.shutdown()
-        logoView?.destroy()
-        logoView = null
         super.onDestroy()
     }
 
     override fun onResume() {
         super.onResume()
+        refreshPermissionCard()
         statusHandler.removeCallbacks(statusRefresh)
         statusHandler.post(statusRefresh)
     }
